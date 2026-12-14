@@ -1,63 +1,90 @@
-# vprofile-aws-autoscaling-deployment
+# VProfile Multi-Tier Deployment on AWS
 
-End-to-end AWS deployment of VProfile using S3 artifact storage, EC2, ALB, Auto Scaling Groups, and Tomcat.
+I deployed VProfile, a sample Java web application from HKH Infotech, on AWS. I did not write the application. My work was the AWS setup and deployment.
 
-## About this project
+## Architecture
 
-I put this project together to get hands-on experience deploying a real Java web application (VProfile) on AWS in a way that's actually scalable and highly available — not just a single server running the app, but a full setup that can handle traffic spikes and instance failures gracefully.
+```mermaid
+flowchart LR
+    U[User] --> A[Application Load Balancer]
+    A --> T[Tomcat on EC2<br/>Auto Scaling group 1-4]
+    S[(S3: WAR file)] --> T
+    T --> D[(Database<br/>vprofile-db01)]
+    T --> M[Memcached<br/>vprofile-mc01]
+    T --> R[RabbitMQ<br/>vprofile-rm01]
+```
 
-The application artifact (WAR file) is stored in Amazon S3 and deployed onto EC2 instances running Apache Tomcat. An Application Load Balancer sits in front to distribute incoming traffic, and an Auto Scaling Group keeps the right number of instances running based on demand.
+## Components
 
-## AWS Services Used
+| Component | Purpose |
+|---|---|
+| Application EC2 (Ubuntu, Tomcat 10) | Runs the VProfile WAR |
+| Database EC2 | Stores application data |
+| Memcached EC2 | Caching |
+| RabbitMQ EC2 | Message broker |
+| Application Load Balancer | Entry point for user traffic |
+| Auto Scaling group and Launch Template | Manage the application servers (minimum 1, desired 1, maximum 4) |
+| S3 | Stores the built WAR file |
+| IAM role | Lets EC2 access S3 without stored access keys |
+| Security Groups | Separate groups for the load balancer, application and backend |
 
-- **Amazon EC2** – hosts the application on Apache Tomcat
-- **Amazon S3** – stores the deployment artifact (WAR file)
-- **Application Load Balancer (ALB)** – distributes traffic across instances
-- **Auto Scaling Group (ASG)** – scales instances up/down and maintains availability
-- **IAM Roles** – allows EC2 to pull the artifact from S3 securely, without hardcoded credentials
-- **Security Groups** – controls inbound and outbound traffic to the instances
+## Deployment
 
-## Architecture Diagram
+1. Build the WAR file with Maven from the application source:
 
-![Architecture Diagram](Architecture.drawio%20(1).png)
+   ```bash
+   mvn install
+   ```
 
-## Deployment Workflow
+2. Upload it to S3:
 
-Here's how the deployment process actually came together, step by step:
+   ```bash
+   aws s3 cp target/vprofile-v2.war s3://<your-bucket>/
+   ```
 
-1. Built the application artifact (WAR file).
-2. Uploaded the WAR file to an S3 bucket.
-3. Launched EC2 instances to host the application.
-4. Installed and configured Apache Tomcat on each instance.
-5. Pulled the artifact from S3 onto the instances using the AWS CLI.
-6. Deployed the WAR file on Tomcat.
-7. Set up an Application Load Balancer to route traffic to the instances.
-8. Configured an Auto Scaling Group to handle scaling and availability.
-9. Verified the application was accessible and running correctly.
+3. On the application server, download it and deploy it to Tomcat:
+
+   ```bash
+   sudo aws s3 cp s3://<your-bucket>/vprofile-v2.war /tmp/
+   sudo systemctl stop tomcat10
+   sudo rm -rf /var/lib/tomcat10/webapps/ROOT /var/lib/tomcat10/webapps/ROOT.war
+   sudo cp /tmp/vprofile-v2.war /var/lib/tomcat10/webapps/ROOT.war
+   sudo systemctl start tomcat10
+   ```
+
+4. Open the load balancer DNS name in a browser and log in.
 
 ## Screenshots
 
-A few screenshots from the process:
+### Application
+![Login page](screenshots/01-application-login-page.png)
+![Application running](screenshots/02-application-running.png)
 
-- Application running in the browser
-- EC2 dashboard showing running instances
-- Load Balancer configuration
-- Target group health checks
-- Auto Scaling Group setup
-- S3 bucket with the stored artifact
-- Deployment session via SSH
-- Security Group rules
+### Load balancer and target group
+![Load balancer](screenshots/03-load-balancer.png)
+![Healthy target](screenshots/04-target-group-healthy.png)
 
-## What This Project Helped Me Practice
+### Auto Scaling and EC2
+![Auto Scaling group](screenshots/05-auto-scaling-group.png)
+![EC2 instances](screenshots/06-ec2-dashboard.png)
 
-- Working with AWS cloud infrastructure
-- Basic Linux server administration
-- Deploying Java applications on Apache Tomcat
-- Using the AWS CLI for artifact management
-- Setting up and using IAM roles
-- Configuring Application Load Balancers
-- Setting up Auto Scaling Groups
-- Managing deployment artifacts with S3
+### S3 and deployment
+![S3 bucket](screenshots/07-s3-bucket.png)
+![Deployment over SSH](screenshots/08-ssh-deployment.png)
+
+### Security group
+![Application security group](screenshots/09-security-group.png)
+
+## Limitations and next steps
+
+- The AWS resources and deployment steps were done manually. Automate them with Terraform and a CI/CD pipeline.
+- Only the application tier is in an Auto Scaling group. The database, Memcached and RabbitMQ each run on one instance.
+- Limit the EC2 IAM role to read-only access on the artifact bucket.
+- Add HTTPS on the load balancer.
+
+## Author
+
+Kush Arora ([@kush1306](https://github.com/kush1306))
 
 ## What I Learned
 
